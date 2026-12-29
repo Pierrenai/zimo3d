@@ -14,6 +14,7 @@ use std::time::{Duration, Instant};
 const ECRIRE: u8 = 0xBA;
 const LIRE: u8 = 0xBB;
 const OK: u8 = 0xFF;
+const MODULE_USB_ISS: u8 = 0x07;
 
 const CLE: u16 = 0x0000;
 const VERROU: u16 = 0xFFFF;
@@ -77,6 +78,24 @@ impl<P: Read + Write> Puce<P> {
 
     pub fn rendre(self) -> P {
         self.port
+    }
+
+    /// Règle l'adaptateur USB, à faire une fois après l'ouverture du port.
+    pub fn initialiser(&mut self) -> io::Result<()> {
+        self.port.write_all(&[0x5A, 0x01])?;
+        let mut version = [0u8; 3];
+        self.port.read_exact(&mut version)?;
+        if version[0] != MODULE_USB_ISS {
+            return Err(erreur(format!("adaptateur inconnu ({version:02X?}), rien n'est changé")));
+        }
+        // Mode I2C 40, broches à 00 : les valeurs du service du fabricant.
+        self.port.write_all(&[0x5A, 0x02, 0x40, 0x00])?;
+        let mut r = [0u8; 2];
+        self.port.read_exact(&mut r)?;
+        if r[0] != OK {
+            return Err(erreur(format!("réglage de l'adaptateur refusé ({r:02X?})")));
+        }
+        Ok(())
     }
 
     /// Lit le mode actuel.

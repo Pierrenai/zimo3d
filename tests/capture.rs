@@ -180,3 +180,25 @@ fn lire_le_mode() {
     assert_eq!(p.mode().unwrap(), Mode::Plat);
     tout_joue(p);
 }
+
+// Démarrage du service du fabricant : sans ces ordres, un adaptateur qui vient
+// d'être mis sous tension refuse tout échange avec la puce (réponse 00).
+#[test]
+fn initialisation_identique_a_la_capture() {
+    let mut p = ecran(&[("5A 01", "07 02 40"), ("5A 02 40 00", "FF 00")]);
+    p.initialiser().unwrap();
+    tout_joue(p);
+}
+
+#[test]
+fn autre_appareil_que_l_adaptateur_connu_on_ne_regle_rien() {
+    let mut p = ecran(&[("5A 01", "09 02 40")]);
+    assert!(p.initialiser().is_err());
+    tout_joue(p);
+}
+
+#[test]
+fn initialisation_refusee_donne_une_erreur() {
+    let mut p = ecran(&[("5A 01", "07 02 40"), ("5A 02 40 00", "00 05")]);
+    assert!(p.initialiser().is_err());
+}

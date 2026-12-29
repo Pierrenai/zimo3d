@@ -9,6 +9,17 @@ Relevé en observant le trafic USB. Aucun code du fabricant n'a été copié.
 | `1BCF:0001` | caméra des yeux, double : MJPEG 1280x400 (2 x 640x400) à 120 images/s |
 | `1BCF:0002` | webcam ordinaire, non utilisée |
 
+## Initialisation
+À faire une fois après chaque mise sous tension de l'écran (`zimo3d` la refait à chaque ouverture du port) :
+
+| Envoyé | Réponse | Sens |
+|---|---|---|
+| `5A 01` | `07 02 40` | module USB-ISS (07), version 2, mode 40 |
+| `5A 02 40 00` | `FF 00` | régler le mode I2C 40, broches à 00 |
+
+Sans elle, l'adaptateur répond `00` à tous les ordres `56 ..`. Vérifié en coupant l'alimentation de l'écran
+40 secondes : échec sans l'initialisation, succès avec.
+
 ## Ordres
 Format USB-ISS (USB vers I2C), adresse I2C `BA` en écriture et `BB` en lecture, registres sur 2 octets.
 

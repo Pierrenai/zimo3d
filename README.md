@@ -10,8 +10,8 @@ Projet indépendant, sans lien avec Zondision.
 | | Windows 11 | Linux |
 |---|---|---|
 | Passage 2D / 3D | essayé sur l'écran | pas encore essayé sur l'écran |
-| Suivi des yeux | essayé sur l'écran | pas encore essayé sur l'écran |
-| Compilation et tests | 21 sur 21 | 21 sur 21 (Debian 12, sous WSL) |
+| Suivi des yeux | essayé sur l'écran | caméra et calcul vérifiés, pas encore en 3D |
+| Compilation et tests | 24 sur 24 | 21 sur 21 avant l'ajout de l'initialisation |
 
 Mesuré sous Windows : environ 90 à 100 images par seconde, 11 à 14 ms de calcul par image,
 0,3 cran d'écart en général (sur 28) avec le logiciel du fabricant.

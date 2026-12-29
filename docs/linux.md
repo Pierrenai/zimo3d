@@ -1,6 +1,7 @@
 # Installation sous Linux
 
-> Compilation et tests vérifiés sous Debian 12. L'écran n'a **pas encore** été essayé depuis Linux.
+> Compilation, caméra et suivi vérifiés sous Linux Mint 22.2. Le passage en 3D n'y a **pas encore** réussi : il manquait
+> l'initialisation de l'adaptateur USB, ajoutée depuis et vérifiée sous Windows seulement.
 
 ## 1. Les outils
 Debian, Ubuntu, Mint :
@@ -44,6 +45,7 @@ Pendant le dernier essai, ouvrir `docs/demos-3d.html` en plein écran (F11) sur 
 
 | Message ou symptôme | À regarder |
 |---|---|
+| ordre [56, BA, ..] refusé (réponse 00) | version trop ancienne : `git pull`, puis recompiler |
 | écran introuvable en USB | `lsusb` doit montrer `303a:4001` |
 | Permission denied | étape 3, ou `ls -l /dev/ttyACM*` |
 | caméra des yeux introuvable | `v4l2-ctl --list-devices` ; sinon `--camera /dev/videoN` |

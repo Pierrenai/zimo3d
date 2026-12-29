@@ -39,7 +39,9 @@ fn ouvrir(nom: &str) -> Resultat<Puce<Box<dyn SerialPort>>> {
         .map_err(|e| format!("{nom} : {e} (le service Zondision « 3dsvr » l'utilise peut-être)"))?;
     port.write_data_terminal_ready(true)?;
     port.clear(ClearBuffer::All)?;
-    Ok(Puce::new(port))
+    let mut puce = Puce::new(port);
+    puce.initialiser()?;
+    Ok(puce)
 }
 
 fn montrer(puce: &mut Puce<Box<dyn SerialPort>>, duree: f64, decalage: u8, balayage: bool) -> io::Result<u32> {
