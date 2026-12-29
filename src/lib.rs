@@ -7,7 +7,9 @@ pub mod bascule;
 pub mod camera;
 #[cfg(target_os = "linux")]
 pub mod fenetre;
+pub mod reglages;
 pub mod suivi;
+pub mod texte;
 pub mod yeux;
 
 use std::io::{self, Read, Write};

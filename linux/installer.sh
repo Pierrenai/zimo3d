@@ -1,6 +1,6 @@
 #!/bin/sh
 # Installe zimo3d pour l'utilisateur : commande, bouton près de l'horloge, raccourcis (Cinnamon) :
-# Alt+Q pour tout l'écran, Alt+Maj+Q pour la fenêtre active.
+# Alt+Q pour tout l'écran, Alt+Maj+Q pour la fenêtre active, Alt+Maj+B pour le bureau en couches.
 # Sans sudo. Relancer ce script met tout à jour. « installer.sh --enlever » défait tout.
 set -eu
 ici=$(cd "$(dirname "$0")/.." && pwd)
@@ -55,6 +55,7 @@ FIN
 if cinnamon; then
     ajouter "ZIMO 3D" bascule "<Alt>q"
     ajouter "ZIMO 3D dans la fenêtre" fenetre "<Alt><Shift>q"
+    ajouter "ZIMO bureau en couches" couches "<Alt><Shift>b"
 fi
 setsid "$partage/zimo3d-bouton.py" >/dev/null 2>&1 &
-echo "zimo3d installé : Alt+Q ou le bouton près de l'horloge, Alt+Maj+Q pour une seule fenêtre."
+echo "zimo3d installé : Alt+Q ou le bouton près de l'horloge, Alt+Maj+Q pour une seule fenêtre, Alt+Maj+B pour le bureau en couches."

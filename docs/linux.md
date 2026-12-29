@@ -51,9 +51,10 @@ Sans `sudo`. À relancer après chaque nouvelle compilation ; `./linux/installer
 |---|---|
 | **Alt+Q**, ou clic sur l'icône « 2D / 3D » près de l'horloge | allume ou éteint la 3D sur tout l'écran |
 | **Alt+Maj+Q** | 3D dans la fenêtre active seulement ; le même geste, ou Alt+Q, l'éteint |
+| **Alt+Maj+B**, ou clic droit sur l'icône | bureau en couches ; le même geste, ou Alt+Q, l'éteint |
 
 Les raccourcis sont réglés pour Cinnamon. Sur un autre bureau, les créer à la main avec les commandes
-`~/.local/bin/zimo3d bascule` et `~/.local/bin/zimo3d fenetre`.
+`~/.local/bin/zimo3d bascule`, `~/.local/bin/zimo3d fenetre` et `~/.local/bin/zimo3d couches`.
 
 ## La 3D dans une fenêtre
 
@@ -63,6 +64,19 @@ en deux moitiés, sauf la barre de titre. On peut la déplacer ; la fermer ramè
 La puce ne sait pas faire la 3D sur un morceau d'écran. `zimo3d` redessine donc le bureau en double, identique
 pour les deux yeux sauf dans la fenêtre choisie. Il faut X11 : Wayland n'est pas géré. Les menus et les notifications
 que Cinnamon dessine lui-même peuvent ne pas apparaître sur le ZIMO pendant ce temps.
+
+## Le bureau en couches
+
+`zimo3d couches` garde des fenêtres plates, mais donne à chacune sa profondeur : la fenêtre active un peu devant l'écran,
+les autres de plus en plus loin, le fond d'écran tout au fond. Une fenêtre qu'on passe devant avance en douceur.
+
+En force normale, l'effet reste sous 0,5° à 65 cm, pour ne pas fatiguer les yeux. La force du relief et la taille
+du texte se règlent par **clic droit sur l'icône 2D / 3D**, même pendant que les couches sont allumées. Elles sont retenues
+dans `~/.config/zimo3d/reglages` ; `--relief N` et `--texte N` les remplacent pour une fois.
+
+En 3D, chaque œil ne reçoit que 1920 colonnes sur 3840 : le petit texte devient flou. Sous Cinnamon, le texte passe donc à
+150 % (réglable) tant que les couches sont allumées, **sur tous les écrans**, puis reprend sa taille. Quelques programmes, comme Steam, ont leur propre réglage et ne suivent pas. Rester en 4K :
+en 2K, chaque œil n'aurait plus que 1280 colonnes. X11 seulement, comme la 3D dans une fenêtre.
 
 ## Si ça bloque
 

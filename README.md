@@ -11,9 +11,10 @@ Projet indépendant, sans lien avec Zondision.
 |---|---|---|
 | Passage 2D / 3D | essayé sur l'écran | essayé sur l'écran (Mint 22.2) |
 | Suivi des yeux | essayé sur l'écran | essayé sur l'écran |
-| Bouton, Alt+Q | non | oui (Cinnamon) |
+| Bouton avec réglages, Alt+Q | non | oui (Cinnamon) |
 | 3D dans une seule fenêtre | non | dessin et suivi vérifiés (X11, carte NVIDIA), relief à confirmer |
-| Compilation et tests | 24 sur 24 avant l'ajout de la bascule | 30 sur 30 |
+| Bureau en couches | non | essayé sur l'écran ; le petit texte reste moins net |
+| Compilation et tests | 24 sur 24 avant l'ajout de la bascule | 37 sur 37 |
 
 Mesuré sous Windows : environ 90 à 100 images par seconde, 11 à 14 ms de calcul par image
 (sous Linux : 79 à 85 images par seconde, 14 à 16 ms),
@@ -30,6 +31,7 @@ zimo3d suivre --secondes 30    # 3D avec suivi des yeux, puis retour en 2D
 zimo3d suivre --a-blanc        # lit la caméra sans toucher à l'écran
 zimo3d bascule                 # allume la 3D, ou l'éteint si elle est allumée (Linux)
 zimo3d fenetre                 # 3D dans la fenêtre active seulement (Linux)
+zimo3d couches                 # bureau en couches : la fenêtre active devant (Linux)
 zimo3d 2d                      # revenir en 2D
 ```
 

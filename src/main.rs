@@ -4,7 +4,9 @@ use std::{env, io, process, thread};
 use serialport::{ClearBuffer, SerialPort, SerialPortType};
 use zimo3d::bascule::{self, arret_demande};
 use zimo3d::camera::{trouver_camera, Camera};
+use zimo3d::reglages::Reglages;
 use zimo3d::suivi::Suivi;
+use zimo3d::texte::{self, Texte};
 use zimo3d::yeux::Vues;
 use zimo3d::{Puce, DECALAGE_MAX, MELANGE_CAPTURE};
 
@@ -24,6 +26,10 @@ const AIDE: &str = "zimo3d : écran 3D Zondision ZIMO M1
                                       mêmes options que suivre, sans limite de durée
   zimo3d fenetre [options]            pareil, mais en 3D dans la fenêtre active seulement (Linux, X11)
       --fenetre N                     une autre fenêtre (numéro donné par wmctrl -l)
+      --a-blanc                       dessine sans passer l'écran en 3D, pendant --secondes
+  zimo3d couches [options]            bureau en couches : la fenêtre active devant, les autres derrière (Linux, X11)
+      --relief N                      force de l'effet, en % (0 à 200 ; sinon celle du menu, 100 au départ)
+      --texte N                       taille du texte pendant ce temps, en % (100 = inchangée ; sinon celle du menu, 150 au départ)
       --a-blanc                       dessine sans passer l'écran en 3D, pendant --secondes
   zimo3d 2d                           revient en 2D
   --port NOM                          port série (COM5, /dev/ttyACM0...), sinon trouvé tout seul";
@@ -134,13 +140,16 @@ struct Signaux {
 #[cfg(target_os = "linux")]
 impl Voile {
     /// Vérifie que tout est prêt, sans rien afficher.
-    fn preparer(fenetre: Option<u64>) -> Resultat<Self> {
+    /// `couches` : force du bureau en couches ; sinon, la 3D va dans la `fenetre`.
+    fn preparer(fenetre: Option<u64>, couches: Option<f32>) -> Resultat<Self> {
+        use zimo3d::fenetre::Relief;
+        let relief = couches.map_or(Relief::Fenetre(fenetre), Relief::Couches);
         use std::sync::{atomic::Ordering::Relaxed, mpsc, Arc};
         let signal = Arc::new(Signaux::default());
         let (dire, attendre) = mpsc::channel();
         let s = signal.clone();
         let fil = thread::spawn(move || {
-            let mut bureau = match zimo3d::fenetre::Bureau::ouvrir(fenetre) {
+            let mut bureau = match zimo3d::fenetre::Bureau::ouvrir(relief) {
                 Ok(b) => b,
                 Err(e) => return drop(dire.send(Err(e))),
             };
@@ -183,8 +192,8 @@ struct Voile;
 
 #[cfg(not(target_os = "linux"))]
 impl Voile {
-    fn preparer(_: Option<u64>) -> Resultat<Self> {
-        Err("la 3D en fenêtre n'existe que sous Linux".into())
+    fn preparer(_: Option<u64>, _: Option<f32>) -> Resultat<Self> {
+        Err("la 3D en fenêtre et le bureau en couches n'existent que sous Linux".into())
     }
     fn montrer(&self) {}
 }
@@ -201,6 +210,7 @@ fn lancer() -> Resultat<()> {
     let commande = args.next().unwrap_or_default();
     let (mut port, mut duree, mut decalage, mut balayage) = (None, 10.0, 11u8, false);
     let (mut avance, mut camera, mut a_blanc, mut fenetre) = (50.0, None, false, None);
+    let Reglages { mut relief, texte: mut taille } = Reglages::charger();
     while let Some(a) = args.next() {
         let mut valeur = || args.next().ok_or(format!("il manque la valeur de {a}"));
         match a.as_str() {
@@ -211,6 +221,8 @@ fn lancer() -> Resultat<()> {
             "--avance" => avance = valeur()?.parse()?,
             "--camera" => camera = Some(valeur()?),
             "--a-blanc" => a_blanc = true,
+            "--texte" => taille = valeur()?.parse()?,
+            "--relief" => relief = valeur()?.parse()?,
             "--fenetre" => fenetre = Some(lire_numero(&valeur()?)?),
             _ => return Err(format!("option inconnue : {a}\n\n{AIDE}").into()),
         }
@@ -218,24 +230,39 @@ fn lancer() -> Resultat<()> {
     if decalage > DECALAGE_MAX {
         return Err(format!("--decalage va de 0 à {DECALAGE_MAX}").into());
     }
-    if !["etat", "3d", "2d", "suivre", "bascule", "fenetre"].contains(&commande.as_str()) {
+    if !(0.0..=200.0).contains(&relief) {
+        return Err("--relief va de 0 à 200".into());
+    }
+    if !(100.0..=300.0).contains(&taille) {
+        return Err("--texte va de 100 à 300".into());
+    }
+    if !["etat", "3d", "2d", "suivre", "bascule", "fenetre", "couches"].contains(&commande.as_str()) {
         println!("{AIDE}");
         return Ok(());
     }
     bascule::ecouter_arret();
     // Gardé jusqu'à la fin : c'est lui qui dit aux autres que la 3D est allumée.
     let _verrou = match commande.as_str() {
-        "bascule" | "fenetre" if !a_blanc => match bascule::allumer_ou_eteindre()? {
-            Some(v) => Some(v),
+        "bascule" | "fenetre" | "couches" if !a_blanc => match bascule::allumer_ou_eteindre()? {
+            Some(v) => {
+                texte::reparer();
+                Some(v)
+            }
             None => return Ok(()),
         },
         _ => None,
     };
     // Avant de lancer ffmpeg et les calculs, qui en profitent aussi.
-    if ["suivre", "bascule", "fenetre"].contains(&commande.as_str()) {
+    if ["suivre", "bascule", "fenetre", "couches"].contains(&commande.as_str()) {
         bascule::passer_devant();
     }
-    let voile = if commande == "fenetre" { Some(Voile::preparer(fenetre)?) } else { None };
+    // Rendu à la fin, même en cas d'erreur, et après l'arrêt du voile qui peut encore l'ajuster.
+    let _texte = if commande == "couches" { Texte::agrandir(taille / 100.0) } else { None };
+    let voile = match commande.as_str() {
+        "fenetre" => Some(Voile::preparer(fenetre, None)?),
+        "couches" => Some(Voile::preparer(None, Some(relief as f32 / 100.0))?),
+        _ => None,
+    };
     if let (Some(v), true) = (&voile, a_blanc) {
         v.montrer();
         let debut = Instant::now();
@@ -244,7 +271,7 @@ fn lancer() -> Resultat<()> {
         }
         return Ok(());
     }
-    if ["bascule", "fenetre"].contains(&commande.as_str()) {
+    if ["bascule", "fenetre", "couches"].contains(&commande.as_str()) {
         duree = f64::INFINITY;
     }
     let en_3d = || {
@@ -263,7 +290,7 @@ fn lancer() -> Resultat<()> {
     let mut puce = ouvrir(&nom)?;
     match commande.as_str() {
         "etat" => println!("{nom} : {:?}", puce.mode()?),
-        "suivre" | "bascule" | "fenetre" => {
+        "suivre" | "bascule" | "fenetre" | "couches" => {
             let nom_camera = camera()?;
             println!("{nom} : passage en 3D avec suivi des yeux");
             let resultat = suivre(Some(&mut puce), &nom_camera, duree, avance / 1000.0, en_3d);
@@ -293,7 +320,7 @@ fn lancer() -> Resultat<()> {
 fn main() {
     if let Err(e) = lancer() {
         eprintln!("Erreur : {e}");
-        if matches!(env::args().nth(1).as_deref(), Some("bascule" | "fenetre")) {
+        if matches!(env::args().nth(1).as_deref(), Some("bascule" | "fenetre" | "couches")) {
             // Lancé par un raccourci, personne ne voit le terminal.
             bascule::prevenir(&e.to_string());
         }

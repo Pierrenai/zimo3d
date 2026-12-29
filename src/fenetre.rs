@@ -2,13 +2,18 @@
 //!
 //! La puce mélange toujours tout l'écran. On lui donne donc le bureau en double : la même image pour
 //! les deux yeux partout (donc plate), sauf dans la fenêtre choisie, où chaque œil reçoit sa moitié.
+//! Autre usage, le bureau en couches : toutes les fenêtres restent plates, mais chacune a sa profondeur.
 //! Une fenêtre transparente aux clics couvre l'écran et redessine les autres à chaque image.
 use std::collections::HashMap;
 use std::ffi::{c_int, c_uint, c_ulong, c_void, CStr, CString};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Instant;
 use std::{mem, ptr, slice};
 
 use x11_dl::{glx, xfixes, xlib, xrandr};
+
+use crate::reglages::Veille;
+use crate::texte;
 
 pub type Erreur = Box<dyn std::error::Error + Send + Sync>;
 type Resultat<T> = Result<T, Erreur>;
@@ -35,6 +40,40 @@ impl Cadre {
     pub fn moitie(&self, oeil: usize) -> Cadre {
         Cadre { x: self.x + oeil as f32 * self.l / 2.0, l: self.l / 2.0, ..*self }
     }
+    /// Place vue par un œil quand l'objet est `recul` pixels derrière l'écran (devant si négatif).
+    pub fn vu_par(&self, oeil: usize, recul: f32) -> Cadre {
+        Cadre { x: self.x + if oeil == 0 { -recul } else { recul } / 2.0, ..*self }
+    }
+    /// Partie commune à deux cadres qui se touchent.
+    pub fn commun(&self, autre: &Cadre) -> Cadre {
+        let (x, y) = (self.x.max(autre.x), self.y.max(autre.y));
+        let (droite, bas) = ((self.x + self.l).min(autre.x + autre.l), (self.y + self.h).min(autre.y + autre.h));
+        Cadre { x, y, l: droite - x, h: bas - y }
+    }
+    fn elargi(&self, marge: f32) -> Cadre {
+        Cadre { x: self.x - marge, l: self.l + 2.0 * marge, ..*self }
+    }
+}
+
+/// Ce qu'on met en relief.
+#[derive(Debug, Clone, Copy)]
+pub enum Relief {
+    /// L'intérieur d'une seule fenêtre, qui montre une image côte à côte (sans numéro : la fenêtre active).
+    Fenetre(Option<c_ulong>),
+    /// Tout le bureau, chaque fenêtre à sa profondeur. 1 = force normale.
+    Couches(f32),
+}
+
+/// Écart entre les deux yeux, en pixels de l'écran 4K. 38 pixels font 0,5° à 65 cm : confortable.
+const RECUL_DEVANT: f32 = -14.0;
+const RECUL_PAR_COUCHE: f32 = 16.0;
+const RECUL_FOND: f32 = 38.0;
+/// Durée du glissement quand une fenêtre change de couche, en secondes.
+const GLISSEMENT: f32 = 0.12;
+
+/// Recul de la fenêtre de rang `rang` (0 = tout devant). Elle reste toujours devant le fond d'écran.
+pub fn recul(rang: usize) -> f32 {
+    (RECUL_DEVANT + RECUL_PAR_COUCHE * rang as f32).min(RECUL_FOND - 8.0)
 }
 
 // Quelques fonctions absentes de x11-dl, prises dans les bibliothèques du système.
@@ -129,7 +168,12 @@ pub struct Bureau {
     d: *mut xlib::Display,
     racine: c_ulong,
     ecran: Cadre,
-    cible: c_ulong,
+    /// Fenêtre mise en relief, ou rien pour le bureau en couches.
+    cible: Option<c_ulong>,
+    force: f32,
+    veille: Veille,
+    reculs: HashMap<c_ulong, f32>,
+    avant: Instant,
     voile: c_ulong,
     dessin: c_ulong,
     images: HashMap<c_ulong, Image>,
@@ -187,8 +231,8 @@ unsafe fn trouver_ecran(x: &xlib::Xlib, d: *mut xlib::Display, racine: c_ulong) 
 }
 
 impl Bureau {
-    /// Prépare le voile sans l'afficher. `fenetre` : son numéro, ou rien pour la fenêtre active.
-    pub fn ouvrir(fenetre: Option<c_ulong>) -> Resultat<Self> {
+    /// Prépare le voile sans l'afficher.
+    pub fn ouvrir(relief: Relief) -> Resultat<Self> {
         unsafe {
             let (x, g, f) = (xlib::Xlib::open()?, glx::Glx::open()?, xfixes::Xlib::open()?);
             let d = (x.XOpenDisplay)(ptr::null());
@@ -204,7 +248,10 @@ impl Bureau {
             }
             let ecran = trouver_ecran(&x, d, racine)?;
             let active = || propriete(&x, d, racine, c"_NET_ACTIVE_WINDOW").first().copied().filter(|w| *w != 0);
-            let cible = fenetre.or_else(active).ok_or("aucune fenêtre active")?;
+            let (cible, force) = match relief {
+                Relief::Fenetre(w) => (Some(w.or_else(active).ok_or("aucune fenêtre active")?), 0.0),
+                Relief::Couches(force) => (None, force),
+            };
 
             let voulu = [
                 glx::GLX_DRAWABLE_TYPE, glx::GLX_WINDOW_BIT, glx::GLX_DOUBLEBUFFER, 1,
@@ -250,12 +297,15 @@ impl Bureau {
             (x.XSelectInput)(d, racine, xlib::SubstructureNotifyMask);
             let curseur = Curseur { texture: 0, serie: 0, cadre: Cadre { x: 0., y: 0., l: 0., h: 0. } };
             let bureau = Self {
-                x, g, f, gl, nommer, lier, liberer, d, racine, ecran, cible, voile, dessin,
+                x, g, f, gl, nommer, lier, liberer, d, racine, ecran, cible, force, voile, dessin,
+                veille: Veille::new(), reculs: HashMap::new(), avant: Instant::now(),
                 images: HashMap::new(), fond: 0, curseur, curseur_cache: false,
             };
-            let place = bureau.place(cible).ok_or("la fenêtre choisie n'existe pas ou est réduite")?;
-            if !place.touche(&ecran) {
-                return Err("mets d'abord la fenêtre sur l'écran ZIMO, puis recommence".into());
+            if let Some(w) = cible {
+                let place = bureau.place(w).ok_or("la fenêtre choisie n'existe pas ou est réduite")?;
+                if !place.touche(&ecran) {
+                    return Err("mets d'abord la fenêtre sur l'écran ZIMO, puis recommence".into());
+                }
             }
             Ok(bureau)
         }
@@ -279,7 +329,17 @@ impl Bureau {
             (self.x.XMapRaised)(self.d, self.voile);
             while !fin.load(Ordering::Relaxed) {
                 self.suivre_changements();
-                let Some(cible) = self.place(self.cible) else { break };
+                if let (None, Some(r)) = (self.cible, self.veille.nouveaux()) {
+                    self.force = r.relief as f32 / 100.0;
+                    texte::ajuster(r.texte / 100.0);
+                }
+                let cible = match self.cible {
+                    Some(w) => match self.place(w) {
+                        Some(place) => Some((self.mere(w), place)),
+                        None => break,
+                    },
+                    None => None,
+                };
                 self.image(cible);
                 nombre += 1;
             }
@@ -391,7 +451,59 @@ impl Bureau {
         Some(Cadre { x: 0.0, y: 0.0, l: l as f32, h: h as f32 })
     }
 
-    unsafe fn image(&mut self, cible: Cadre) {
+    /// Fenêtres des programmes : partie visible (barre de titre comprise), et vrai si ce n'est pas le bureau.
+    unsafe fn programmes(&self) -> HashMap<c_ulong, (Cadre, bool)> {
+        let bureau = (self.x.XInternAtom)(self.d, c"_NET_WM_WINDOW_TYPE_DESKTOP".as_ptr(), 0);
+        let mut v = HashMap::new();
+        for w in propriete(&self.x, self.d, self.racine, c"_NET_CLIENT_LIST_STACKING") {
+            let Some(p) = self.place(w) else { continue };
+            // Gauche, droite, haut, bas. Le reste du cadre est une bordure invisible, noire dans l'image.
+            let bords = propriete(&self.x, self.d, w, c"_NET_FRAME_EXTENTS");
+            let [g, d, h, b] = <[c_ulong; 4]>::try_from(bords).unwrap_or_default().map(|x| x as f32);
+            let visible = Cadre { x: p.x - g, y: p.y - h, l: p.l + g + d, h: p.h + h + b };
+            let ordinaire = !propriete(&self.x, self.d, w, c"_NET_WM_WINDOW_TYPE").contains(&bureau);
+            v.insert(self.mere(w), (visible, ordinaire));
+        }
+        v
+    }
+
+    /// Recul voulu pour chaque fenêtre, de la plus basse à la plus haute.
+    fn reculs_voulus(&self, visibles: &[(c_ulong, Cadre)], programmes: &HashMap<c_ulong, (Cadre, bool)>) -> Vec<f32> {
+        if self.cible.is_some() {
+            return vec![0.0; visibles.len()];
+        }
+        let ordinaire = |w: &c_ulong| programmes.get(w).map(|p| p.1);
+        let mut rang = visibles.iter().filter(|(w, _)| ordinaire(w) == Some(true)).count();
+        let mut dernier = RECUL_FOND;
+        let mut voulus = vec![];
+        for (w, _) in visibles {
+            match ordinaire(w) {
+                Some(true) => {
+                    rang -= 1;
+                    dernier = recul(rang);
+                }
+                Some(false) => dernier = RECUL_FOND,
+                // Menu ou bulle d'aide : à la profondeur de la fenêtre juste en dessous.
+                None => {}
+            }
+            voulus.push(dernier * self.force);
+        }
+        voulus
+    }
+
+    /// Rapproche doucement chaque fenêtre de sa profondeur voulue.
+    fn glisser(&mut self, visibles: &[(c_ulong, Cadre)], voulus: &[f32]) {
+        let part = 1.0 - (-self.avant.elapsed().as_secs_f32() / GLISSEMENT).exp();
+        self.avant = Instant::now();
+        let anciens = mem::take(&mut self.reculs);
+        for ((w, _), voulu) in visibles.iter().zip(voulus) {
+            let a = anciens.get(w).copied().unwrap_or(*voulu);
+            self.reculs.insert(*w, a + part * (voulu - a));
+        }
+    }
+
+    /// `cible` : la fenêtre mise en relief (avec son cadre) et la place de son contenu.
+    unsafe fn image(&mut self, cible: Option<(c_ulong, Cadre)>) {
         let (mut r, mut parent, mut enfants, mut n) = (0, 0, ptr::null_mut(), 0);
         (self.x.XQueryTree)(self.d, self.racine, &mut r, &mut parent, &mut enfants, &mut n);
         let fenetres = if enfants.is_null() { vec![] } else { slice::from_raw_parts(enfants, n as usize).to_vec() };
@@ -401,7 +513,6 @@ impl Bureau {
         if fenetres.last() != Some(&self.voile) {
             (self.x.XRaiseWindow)(self.d, self.voile);
         }
-        let mere = self.mere(self.cible);
 
         (self.gl.glClearColor)(0.0, 0.0, 0.0, 1.0);
         (self.gl.glClear)(0x4000);
@@ -440,8 +551,21 @@ impl Bureau {
         }
         // Attend la fin des copies avant de les lire.
         (self.g.glXWaitX)();
-        for (w, place) in visibles {
+        let programmes = self.programmes();
+        // Une fenêtre de l'écran voisin peut déborder ici par sa seule bordure invisible : elle ne compte pas.
+        visibles.retain(|(w, _)| programmes.get(w).is_none_or(|p| p.0.touche(&self.ecran)));
+        let voulus = self.reculs_voulus(&visibles, &programmes);
+        self.glisser(&visibles, &voulus);
+        for &(w, place) in &visibles {
             let i = &self.images[&w];
+            let recul = self.reculs[&w];
+            // Le fond est un peu élargi : sinon, un bord noir apparaîtrait d'un côté.
+            let (source, ou) = if w == FOND {
+                (self.ecran, self.ecran.elargi(recul.abs() / 2.0))
+            } else {
+                let vue = programmes.get(&w).map(|p| p.0).filter(|v| v.touche(&place)).map_or(place, |v| v.commun(&place));
+                (vue, vue)
+            };
             (self.gl.glBindTexture)(GL_TEXTURE_2D, i.texture);
             (self.lier)(self.d, i.glx, GLX_FRONT_LEFT, ptr::null());
             if i.alpha {
@@ -450,14 +574,14 @@ impl Bureau {
                 (self.gl.glDisable)(GL_BLEND);
             }
             for oeil in 0..2 {
-                self.quad(oeil, place, place, place, i.inversee);
-                if w == mere {
-                    self.quad(oeil, cible, cible.moitie(oeil), place, i.inversee);
+                self.quad(oeil, ou.vu_par(oeil, recul), source, place, i.inversee);
+                if let Some((_, dedans)) = cible.filter(|c| c.0 == w) {
+                    self.quad(oeil, dedans, dedans.moitie(oeil), place, i.inversee);
                 }
             }
             (self.liberer)(self.d, i.glx, GLX_FRONT_LEFT);
         }
-        self.dessiner_curseur();
+        self.dessiner_curseur(&visibles);
         (self.g.glXSwapBuffers)(self.d, self.dessin);
     }
 
@@ -504,7 +628,7 @@ impl Bureau {
     }
 
     /// Le vrai curseur ne serait vu que par un œil : on le cache et on en dessine un par œil.
-    unsafe fn dessiner_curseur(&mut self) {
+    unsafe fn dessiner_curseur(&mut self, visibles: &[(c_ulong, Cadre)]) {
         let c = (self.f.XFixesGetCursorImage)(self.d);
         if c.is_null() {
             return;
@@ -529,9 +653,13 @@ impl Bureau {
             self.curseur.cadre = Cadre { x: x - px, y: y - py, l: l as f32, h: h as f32 };
             (self.gl.glBindTexture)(GL_TEXTURE_2D, self.curseur.texture);
             (self.gl.glEnable)(GL_BLEND);
+            // À la profondeur de ce qu'il survole : sinon, on viserait à côté.
+            let point = Cadre { x, y, l: 1.0, h: 1.0 };
+            let dessous = visibles.iter().rev().find(|(_, place)| place.touche(&point));
+            let recul = dessous.and_then(|(w, _)| self.reculs.get(w)).copied().unwrap_or(0.0);
             for oeil in 0..2 {
                 let k = self.curseur.cadre;
-                self.quad(oeil, k, k, k, true);
+                self.quad(oeil, k.vu_par(oeil, recul), k, k, true);
             }
         }
         (self.x.XFree)(c.cast());
