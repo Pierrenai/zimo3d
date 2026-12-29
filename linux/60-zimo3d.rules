@@ -1,0 +1,4 @@
+# Puce 3D du ZIMO M1 : accès pour l'utilisateur connecté, et ModemManager ne doit pas lui parler.
+SUBSYSTEM=="tty", ATTRS{idVendor}=="303a", ATTRS{idProduct}=="4001", ENV{ID_MM_DEVICE_IGNORE}="1", TAG+="uaccess"
+# Caméra des yeux.
+SUBSYSTEM=="video4linux", ATTRS{idVendor}=="1bcf", ATTRS{idProduct}=="0001", TAG+="uaccess"

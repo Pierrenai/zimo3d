@@ -1,0 +1,11 @@
+[package]
+name = "zimo3d"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.92"
+description = "Pilote minimal de l'écran 3D Zondision ZIMO M1 (Windows et Linux)"
+
+[dependencies]
+# Sans libudev : rien à installer sous Linux.
+serialport = { version = "4", default-features = false }
+tract-onnx = "0.21"
