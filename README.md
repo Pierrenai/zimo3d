@@ -9,11 +9,14 @@ Projet indépendant, sans lien avec Zondision.
 
 | | Windows 11 | Linux |
 |---|---|---|
-| Passage 2D / 3D | essayé sur l'écran | pas encore essayé sur l'écran |
-| Suivi des yeux | essayé sur l'écran | caméra et calcul vérifiés, pas encore en 3D |
-| Compilation et tests | 24 sur 24 | 21 sur 21 avant l'ajout de l'initialisation |
+| Passage 2D / 3D | essayé sur l'écran | essayé sur l'écran (Mint 22.2) |
+| Suivi des yeux | essayé sur l'écran | essayé sur l'écran |
+| Bouton, Alt+Q | non | oui (Cinnamon) |
+| 3D dans une seule fenêtre | non | dessin et suivi vérifiés (X11, carte NVIDIA), relief à confirmer |
+| Compilation et tests | 24 sur 24 avant l'ajout de la bascule | 30 sur 30 |
 
-Mesuré sous Windows : environ 90 à 100 images par seconde, 11 à 14 ms de calcul par image,
+Mesuré sous Windows : environ 90 à 100 images par seconde, 11 à 14 ms de calcul par image
+(sous Linux : 79 à 85 images par seconde, 14 à 16 ms),
 0,3 cran d'écart en général (sur 28) avec le logiciel du fabricant.
 
 ## Utilisation
@@ -25,6 +28,8 @@ cargo build --release
 zimo3d etat                    # 2D ou 3D ?
 zimo3d suivre --secondes 30    # 3D avec suivi des yeux, puis retour en 2D
 zimo3d suivre --a-blanc        # lit la caméra sans toucher à l'écran
+zimo3d bascule                 # allume la 3D, ou l'éteint si elle est allumée (Linux)
+zimo3d fenetre                 # 3D dans la fenêtre active seulement (Linux)
 zimo3d 2d                      # revenir en 2D
 ```
 
@@ -33,6 +38,7 @@ dans la moitié droite. `docs/demos-3d.html` en donne des exemples (à ouvrir en
 
 - **Windows :** le service du fabricant (`3dsvr`) garde le port pour lui. Il faut l'arrêter avant.
 - **Linux :** voir [docs/linux.md](docs/linux.md).
+- **Jeux :** essai avec Cyberpunk 2077 dans [docs/jeux.md](docs/jeux.md).
 
 ## Comment ça marche
 
@@ -48,7 +54,8 @@ Les échanges et les formules sont dans [docs/protocole.md](docs/protocole.md).
 
 - Les coefficients viennent d'**un seul écran**. Un autre exemplaire aura sans doute besoin d'une nouvelle mesure.
 - Vérifié à distance normale de bureau ; très près ou très loin, non.
-- Tout l'écran passe en 3D : la 3D dans une seule fenêtre n'est pas faite.
+- La puce passe toujours tout l'écran en 3D. Avec `zimo3d fenetre`, le reste du bureau paraît plat mais perd
+  la moitié de sa finesse en largeur : le petit texte est moins net.
 - Le programme n'envoie que des ordres déjà observés, pour ne pas toucher aux réglages d'usine de la puce.
 
 ## Vie privée

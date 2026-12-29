@@ -1,5 +1,5 @@
 //! Lecture des sorties du modèle YuNet, sur des sorties fabriquées à la main.
-use zimo3d::yeux::{lire_sorties, Sortie, Yeux};
+use zimo3d::yeux::{lire_sorties, reduire, Sortie, Yeux};
 
 /// Une grille 4x2 cases de 8 pixels, avec un seul visage dans la case (colonne 2, ligne 1).
 fn sortie(cls: f32, obj: f32) -> Sortie {
@@ -40,4 +40,21 @@ fn entre_deux_lectures_du_meme_visage_garde_la_plus_sure() {
 #[test]
 fn rien_si_le_score_est_trop_bas() {
     assert_eq!(lire_sorties(&[sortie(0.2, 0.5)], 0.6), None);
+}
+
+#[test]
+fn reduit_une_vue_sans_melanger_avec_sa_voisine() {
+    // Vue 1 noire sauf un carré de 2x2 en (10, 20), vue 2 toute blanche.
+    let mut image = vec![0u8; 1280 * 400];
+    for ligne in image.chunks_mut(1280) {
+        ligne[640..].fill(255);
+    }
+    for (x, y) in [(10, 20), (11, 20), (10, 21), (11, 21)] {
+        image[y * 1280 + x] = 200;
+    }
+    let petit = reduire(&image, 1280);
+    assert_eq!(petit.len(), 320 * 200);
+    assert_eq!(petit[10 * 320 + 5], 200);
+    assert_eq!(petit.iter().filter(|&&p| p != 0).count(), 1);
+    assert!(reduire(&image[640..], 1280).iter().all(|&p| p == 255));
 }

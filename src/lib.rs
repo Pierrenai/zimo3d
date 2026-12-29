@@ -3,7 +3,10 @@
 //! L'écran expose un port série USB au format USB-ISS (USB vers I2C). Ce module
 //! n'envoie que des ordres observés dans la capture du 29/12/2026 : aucun accès
 //! libre aux registres, car la puce contient les réglages d'usine de l'écran.
+pub mod bascule;
 pub mod camera;
+#[cfg(target_os = "linux")]
+pub mod fenetre;
 pub mod suivi;
 pub mod yeux;
 

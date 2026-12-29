@@ -45,6 +45,8 @@ impl Camera {
             .args(["-v", "error", "-fflags", "nobuffer", "-flags", "low_delay", "-threads", "1", "-f", format])
             .args(codec)
             .args(["-video_size", "1280x400", "-framerate", "120", "-i", &entree])
+            // Images numérotées une à une : sinon ffmpeg se plaint quand deux arrivent presque ensemble.
+            .args(["-vf", "settb=1/120,setpts=N"])
             .args(["-fps_mode", "passthrough", "-pix_fmt", "gray", "-f", "rawvideo", "-"])
             .stdin(Stdio::null())
             .stdout(Stdio::piped())

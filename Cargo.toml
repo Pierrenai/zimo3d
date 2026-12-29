@@ -9,3 +9,10 @@ description = "Pilote minimal de l'écran 3D Zondision ZIMO M1 (Windows et Linux
 # Sans libudev : rien à installer sous Linux.
 serialport = { version = "4", default-features = false }
 tract-onnx = "0.21"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+# Bibliothèques du bureau chargées au lancement : rien à installer pour compiler.
+[target.'cfg(target_os = "linux")'.dependencies]
+x11-dl = "2.21"

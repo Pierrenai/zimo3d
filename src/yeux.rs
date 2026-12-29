@@ -128,8 +128,22 @@ impl Detecteur {
 const FENETRE: usize = 128;
 const SEUIL: f32 = 0.5;
 
+/// Réduit une vue 640x400 de moitié (moyenne de 2x2 pixels) : la chercher coûte quatre fois moins.
+pub fn reduire(image: &[u8], ligne: usize) -> Vec<u8> {
+    let mut petit = Vec::with_capacity(320 * 200);
+    for y in 0..200 {
+        let (haut, bas) = (&image[2 * y * ligne..], &image[(2 * y + 1) * ligne..]);
+        for x in (0..640).step_by(2) {
+            let somme = haut[x] as u16 + haut[x + 1] as u16 + bas[x] as u16 + bas[x + 1] as u16;
+            petit.push((somme / 4) as u8);
+        }
+    }
+    petit
+}
+
 /// Suit les yeux dans les deux vues d'une image 1280x400.
 pub struct Vues {
+    /// Cherche dans toute la vue, réduite de moitié.
     entier: Detecteur,
     fenetre: Detecteur,
     avant: Option<(Yeux, Yeux)>,
@@ -137,17 +151,22 @@ pub struct Vues {
 
 impl Vues {
     pub fn new() -> TractResult<Self> {
-        Ok(Self { entier: Detecteur::new(640, 416)?, fenetre: Detecteur::new(FENETRE, FENETRE)?, avant: None })
+        Ok(Self { entier: Detecteur::new(320, 224)?, fenetre: Detecteur::new(FENETRE, FENETRE)?, avant: None })
     }
 
     /// Rend les yeux du même visage dans les deux vues, sinon rien.
     pub fn chercher(&mut self, image: &[u8]) -> TractResult<Option<(Yeux, Yeux)>> {
         let vue = |k: usize, avant: Option<Yeux>| -> TractResult<Option<Yeux>> {
             let im = &image[640 * k..];
-            let Some(y) = avant else {
-                return self.entier.chercher(im, 1280, (640, 400), (0, 0), SEUIL);
+            // Yeux perdus : on les situe en petit, puis on les relit en pleine taille juste après.
+            let milieu = match avant {
+                Some(y) => y.milieu(),
+                None => match self.entier.chercher(&reduire(im, 1280), 320, (320, 200), (0, 0), SEUIL)? {
+                    Some(y) => (y.milieu().0 * 2.0, y.milieu().1 * 2.0),
+                    None => return Ok(None),
+                },
             };
-            let ((x, y), demi) = (y.milieu(), FENETRE as i32 / 2);
+            let ((x, y), demi) = (milieu, FENETRE as i32 / 2);
             self.fenetre.chercher(im, 1280, (640, 400), (x as i32 - demi, y as i32 - demi), SEUIL)
         };
         let (g, d) = std::thread::scope(|s| {
